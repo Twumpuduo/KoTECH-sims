@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>KTI SIMS</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
+</head>
+<body>
+  <!-- LOGIN SCREEN -->
+  <div id="login-screen">
+    <div class="lc">
+      <div class="llogo">
+        <div class="crest">🏫</div>
+        <h1>Kokoben Technical Institute</h1>
+        <p>School Information Management System</p>
+      </div>
+      <div class="rtabs">
+        <div class="rtab active" onclick="setRole('admin')">Admin</div>
+        <div class="rtab" onclick="setRole('teacher')">Teacher</div>
+        <div class="rtab" onclick="setRole('parent')">Parent</div>
+      </div>
+      <form id="lfa"></form>
+      <button class="btn-login" onclick="doLogin()">Login</button>
+      <div class="demo">Demo credentials auto-filled for testing</div>
+    </div>
+  </div>
+
+  <!-- APP MAIN -->
+  <div id="app" style="display:none;">
+    <!-- SIDEBAR -->
+    <div class="sidebar">
+      <div class="sh">
+        <div class="sn">🏫 KTI SIMS</div>
+        <div class="ss">Institutional Portal</div>
+      </div>
+      <div id="snav" class="snav"></div>
+      <div class="sf">
+        <div class="ua">
+          <div class="av">U</div>
+          <div>
+            <div class="un" id="uname"></div>
+            <div class="ur" id="urole"></div>
+          </div>
+        </div>
+        <button class="lbtn" onclick="doLogout()">Logout</button>
+      </div>
+    </div>
+
+    <!-- MAIN CONTENT -->
+    <div class="mc">
+      <div class="tb">
+        <div class="tt" id="ptitle">Dashboard</div>
+        <div class="tbr"><span class="sbadge">Active</span></div>
+      </div>
+      <div class="page active" id="page-dashboard"></div>
+      <div class="page" id="page-students"></div>
+      <div class="page" id="page-scores"></div>
+      <div class="page" id="page-reports"></div>
+      <div class="page" id="page-teachers"></div>
+      <div class="page" id="page-subjects"></div>
+      <div class="page" id="page-analytics"></div>
+      <div class="page" id="page-parent"></div>
+      <div class="page" id="page-settings"></div>
+    </div>
+  </div>
+
+  <!-- TOAST -->
+  <div id="toast" class="toast"></div>
+
+  <!-- SCRIPT -->
+  <script src="app.js"></script>
+</body>
+</html>
