@@ -46,7 +46,7 @@ const SUBJ_MAP = {
 };
 
 // In-memory database
-var DB = { students: [], scores: {}, teachers: [], subjects: [] };
+var DB = { students: [], scores: {}, teachers: [], subjects: [], photos: {} };
 var CU = null;   // Current User
 var LR = 'admin'; // Login Role
 
@@ -149,10 +149,13 @@ function seed() {
 // ==========================================
 
 var ADMINS = [
-  { email:'admin@kti.edu.gh',     pass:'admin123',   name:'Administrator',    role:'admin' },
-  { email:'principal@kti.edu.gh', pass:'principal1', name:'Principal Mensah', role:'admin' },
-  { email:'hod@kti.edu.gh',       pass:'hod2024',    name:'HOD Office',       role:'admin' }
+  { email:'admin@kti.edu.gh',     pass:'admin123',    name:'Administrator',    role:'admin', adminRole:'Super Admin',    canManageAdmins:true  },
+  { email:'principal@kti.edu.gh', pass:'principal1',  name:'Principal Mensah', role:'admin', adminRole:'Principal',      canManageAdmins:false },
+  { email:'hod@kti.edu.gh',       pass:'hod2024',     name:'HOD Office',       role:'admin', adminRole:'HOD',            canManageAdmins:false }
 ];
+
+// Co-admin accounts (managed at runtime)
+var CO_ADMINS = [];
 
 function setRole(role) {
   LR = role;
@@ -195,6 +198,8 @@ function doLogin() {
   if (LR === 'admin') {
     var acc = ADMINS.find(function(a) { return a.email === email && a.pass === pin; });
     if (acc) { CU = acc; launch(); return; }
+    var coadm = CO_ADMINS.find(function(a) { return a.email === email && a.pass === pin; });
+    if (coadm) { CU = coadm; launch(); return; }
   }
   if (LR === 'teacher') {
     var t = DB.teachers.find(function(t) { return t.email === email && t.pin === pin; });
@@ -373,10 +378,10 @@ function renderStudents() {
     '<select style="padding:8px 12px;border:1.5px solid var(--border);border-radius:6px;font-size:13px;outline:none" onchange="filterDept(this.value)">' +
     '<option value="">All Departments</option>' + DEPTS.map(function(d){ return '<option value="'+d+'">'+d+'</option>'; }).join('') + '</select>' +
     '</div>' +
-    '<button class="btn bg" onclick="showAddStudentForm()">+ Add Student</button>' +
+    '<div class="fg-row">' +'<button class="btn bg" onclick="showAddStudentForm()">+ Add Student</button>' +'<button class="btn bout" onclick="showCSVImport()">&#128194; Import CSV</button>' +'<button class="btn bout" onclick="showPhotoUpload()">&#128247; Upload Photos</button>' +'</div>' +
     '</div>' +
     '<div class="card"><div class="ch"><div class="ct">Student Register</div><div class="csub" id="stu-count"></div></div>' +
-    '<div style="overflow-x:auto"><table class="dt"><thead><tr><th>Student No.</th><th>Full Name</th><th>Department</th><th>Year</th><th>Sem</th><th>Gender</th><th>Actions</th></tr></thead><tbody id="stu-tbody"></tbody></table></div></div>' +
+    '<div style="overflow-x:auto"><table class="dt"><thead><tr><th>Photo</th><th>Student No.</th><th>Full Name</th><th>Department</th><th>Year</th><th>Sem</th><th>Gender</th><th>Actions</th></tr></thead><tbody id="stu-tbody"></tbody></table></div></div>' +
     '<div id="add-student-form" style="display:none"><div class="card"><div class="ch"><div class="ct">Add New Student</div></div>' +
     '<div class="f2">' +
     '<div class="fg2 fspan"><label>Student Number</label><input id="ns-id" placeholder="e.g. KTI/2025/026"/></div>' +
@@ -407,12 +412,17 @@ function renderStudentTable() {
   if (!tb) return;
   if (!list.length) { tb.innerHTML = '<tr><td colspan="7" style="text-align:center;padding:28px;color:var(--muted)">No students found</td></tr>'; return; }
   tb.innerHTML = list.map(function(s) {
-    return '<tr><td><span class="fm" style="color:var(--g);font-weight:600;font-size:12px">'+s.id+'</span></td>' +
+    var photo = DB.photos[s.id];
+    var photoHTML = photo
+      ? '<img src="'+photo+'" style="width:36px;height:36px;border-radius:50%;object-fit:cover;border:2px solid var(--border)"/>'
+      : '<div style="width:36px;height:36px;border-radius:50%;background:var(--border);display:flex;align-items:center;justify-content:center;font-size:14px;font-weight:700;color:var(--muted)">'+s.firstName.charAt(0)+'</div>';
+    return '<tr><td>'+photoHTML+'</td><td><span class="fm" style="color:var(--g);font-weight:600;font-size:12px">'+s.id+'</span></td>' +
       '<td><strong>'+s.firstName+' '+s.lastName+'</strong></td>' +
       '<td style="font-size:12px">'+s.dept+'</td>' +
       '<td>Year '+s.year+'</td><td>Sem '+s.semester+'</td>' +
       '<td>'+s.gender+'</td>' +
       '<td><button class="btn bout bsm" onclick="quickReport(\''+s.id+'\')">Report</button>' +
+      ' <button class="btn bout bsm" onclick="uploadPhotoFor(\''+s.id+'\')">Photo</button>' +
       ' <button class="btn bout bsm" onclick="deleteStudent(\''+s.id+'\')" style="color:var(--red)">Delete</button></td></tr>';
   }).join('');
 }
@@ -951,28 +961,6 @@ function downloadParentPDF() {
 // SETTINGS
 // ==========================================
 
-function renderSettings() {
-  var pg = document.getElementById('page-settings');
-  if (!pg) return;
-  pg.innerHTML = '<div class="cg">' +
-    '<div class="card"><div class="ct" style="margin-bottom:16px">School Information</div>' +
-    '<div class="fg2" style="margin-bottom:12px"><label>School Name</label><input value="Kokoben Technical Institute"/></div>' +
-    '<div class="fg2" style="margin-bottom:12px"><label>Location</label><input value="Kokoben, Kumasi - Ashanti Region"/></div>' +
-    '<div class="fg2" style="margin-bottom:12px"><label>Phone</label><input value="0322-123456"/></div>' +
-    '<div class="fg2" style="margin-bottom:14px"><label>Email</label><input value="info@kti.edu.gh"/></div>' +
-    '<button class="btn bg" onclick="toast(\'School info saved.\',\'s\')">Save Changes</button></div>' +
-    '<div class="card"><div class="ct" style="margin-bottom:16px">Assessment Weights</div>' +
-    '<div class="fg2" style="margin-bottom:10px"><label>Class Test (%)</label><input value="10" type="number"/></div>' +
-    '<div class="fg2" style="margin-bottom:10px"><label>Assignment (%)</label><input value="10" type="number"/></div>' +
-    '<div class="fg2" style="margin-bottom:10px"><label>Mid-Semester (%)</label><input value="30" type="number"/></div>' +
-    '<div class="fg2" style="margin-bottom:14px"><label>End of Semester (%)</label><input value="60" type="number"/></div>' +
-    '<button class="btn bg" onclick="toast(\'Weights saved.\',\'s\')">Save Weights</button></div>' +
-    '</div>' +
-    '<div class="card"><div class="ct" style="margin-bottom:16px">Grading Scale (Certificate II)</div>' +
-    '<table class="dt"><thead><tr><th>Mark Range</th><th>Grade</th><th>Remarks</th></tr></thead><tbody>' +
-    GRADING.map(function(g){ return '<tr><td>'+g[0]+' - '+g[1]+'</td><td><span class="gb '+g[4]+'">'+g[2]+'</span></td><td>'+g[3]+'</td></tr>'; }).join('') +
-    '</tbody></table></div>';
-}
 
 // ==========================================
 // TOAST NOTIFICATION
@@ -989,6 +977,325 @@ function toast(msg, type) {
 // ==========================================
 // INIT
 // ==========================================
+
+
+// ==========================================
+// CSV IMPORT
+// ==========================================
+function showCSVImport() {
+  var existing = document.getElementById('csv-import-panel');
+  if (existing) { existing.remove(); return; }
+  var pg = document.getElementById('page-students');
+  if (!pg) return;
+  var panel = document.createElement('div');
+  panel.id = 'csv-import-panel';
+  panel.className = 'card';
+  panel.style.marginTop = '16px';
+  panel.innerHTML = '<div class="ch"><div class="ct">Import Students from CSV</div><button class="btn bout bsm" onclick="document.getElementById(\'csv-import-panel\').remove()">Close</button></div>' +
+    '<div class="info-box" style="margin-bottom:14px">CSV format required: <strong>StudentID, FirstName, LastName, Department, Year, Semester, Gender, DOB, Phone</strong><br>' +
+    'Department must match exactly: Electrical Engineering Technology, Building Construction Technology, Wood Construction Technology, Fashion Designing Technology, Hospitality & Catering Management</div>' +
+    '<div style="border:2px dashed var(--border);border-radius:8px;padding:24px;text-align:center;background:#f8faf9;margin-bottom:14px">' +
+    '<div style="font-size:36px;margin-bottom:8px">&#128194;</div>' +
+    '<div style="font-weight:600;margin-bottom:6px">Drop CSV file here or click to browse</div>' +
+    '<input type="file" id="csv-file-input" accept=".csv" style="display:none" onchange="handleCSVFile(this)"/>' +
+    '<button class="btn bg" onclick="document.getElementById(\'csv-file-input\').click()">Choose CSV File</button>' +
+    '</div>' +
+    '<div style="margin-bottom:12px"><strong>Or paste CSV data directly:</strong></div>' +
+    '<textarea id="csv-paste" rows="6" style="width:100%;padding:10px;border:1.5px solid var(--border);border-radius:7px;font-family:monospace;font-size:12px;resize:vertical" placeholder="KTI/2025/001,John,Doe,Electrical Engineering Technology,1,1,Male,2005-03-15,0244123456&#10;KTI/2025/002,Jane,Smith,Fashion Designing Technology,1,1,Female,2005-07-22,0244567890"></textarea>' +
+    '<div style="margin-top:12px;display:flex;gap:10px">' +
+    '<button class="btn bg" onclick="processCSVPaste()">Import from Text</button>' +
+    '<button class="btn bout" onclick="downloadCSVTemplate()">&#11015; Download Template</button>' +
+    '</div>' +
+    '<div id="csv-result" style="margin-top:14px"></div>';
+  pg.appendChild(panel);
+}
+
+function handleCSVFile(input) {
+  var file = input.files[0];
+  if (!file) return;
+  var reader = new FileReader();
+  reader.onload = function(e) {
+    document.getElementById('csv-paste').value = e.target.result;
+    processCSVPaste();
+  };
+  reader.readAsText(file);
+}
+
+function processCSVPaste() {
+  var raw = document.getElementById('csv-paste') ? document.getElementById('csv-paste').value.trim() : '';
+  if (!raw) { toast('No CSV data to import.', 'e'); return; }
+  var lines = raw.split('\n').map(function(l){ return l.trim(); }).filter(function(l){ return l.length > 0; });
+  // Skip header row if present
+  if (lines[0] && lines[0].toLowerCase().indexOf('studentid') !== -1) lines.shift();
+  if (lines[0] && lines[0].toLowerCase().indexOf('firstname') !== -1) lines.shift();
+  var added = 0, skipped = 0, errors = [];
+  lines.forEach(function(line, idx) {
+    var cols = line.split(',').map(function(c){ return c.trim().replace(/^"|"$/g,''); });
+    if (cols.length < 7) { errors.push('Row '+(idx+1)+': not enough columns'); return; }
+    var sid  = cols[0], fn = cols[1], ln = cols[2], dept = cols[3];
+    var yr   = parseInt(cols[4]) || 1;
+    var sem  = parseInt(cols[5]) || 1;
+    var gen  = cols[6] || 'Male';
+    var dob  = cols[7] || '';
+    var ph   = cols[8] || '';
+    if (!sid || !fn || !ln) { errors.push('Row '+(idx+1)+': missing ID, first or last name'); return; }
+    if (DB.students.find(function(s){ return s.id === sid; })) { skipped++; return; }
+    if (DEPTS.indexOf(dept) === -1) {
+      // Try partial match
+      var found = DEPTS.find(function(d){ return d.toLowerCase().indexOf(dept.toLowerCase()) !== -1; });
+      if (found) dept = found; else { errors.push('Row '+(idx+1)+': unknown department "'+dept+'"'); return; }
+    }
+    DB.students.push({ id:sid, firstName:fn, lastName:ln, dept:dept, year:yr, semester:sem, gender:gen, dob:dob, phone:ph });
+    added++;
+  });
+  var res = document.getElementById('csv-result');
+  var html = '<div style="padding:12px;border-radius:7px;background:'+(errors.length?'#fff8e1':'#e8f5e9')+';border:1px solid '+(errors.length?'#ffe082':'#c8e6c9')+'">';
+  html += '<strong>Import Complete:</strong> '+added+' students added, '+skipped+' skipped (duplicate IDs).';
+  if (errors.length) html += '<br><span style="color:var(--red)">'+errors.length+' errors: '+errors.slice(0,5).join('; ')+(errors.length>5?' ...':'')+'</span>';
+  html += '</div>';
+  if (res) res.innerHTML = html;
+  renderStudentTable();
+  toast(added + ' students imported successfully.', 's');
+}
+
+function downloadCSVTemplate() {
+  var header = 'StudentID,FirstName,LastName,Department,Year,Semester,Gender,DOB,Phone\n';
+  var sample = 'KTI/2025/001,Kwame,Asante,Electrical Engineering Technology,1,1,Male,2005-03-15,0244123456\n';
+  sample    += 'KTI/2025/002,Ama,Boateng,Fashion Designing Technology,1,1,Female,2005-07-22,0244567890\n';
+  var blob = new Blob([header+sample], { type:'text/csv' });
+  var a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'KTI_Student_Import_Template.csv';
+  a.click();
+  toast('Template downloaded.', 's');
+}
+
+// ==========================================
+// PASSPORT PHOTO UPLOAD
+// ==========================================
+function showPhotoUpload() {
+  var existing = document.getElementById('photo-upload-panel');
+  if (existing) { existing.remove(); return; }
+  var pg = document.getElementById('page-students');
+  if (!pg) return;
+  var panel = document.createElement('div');
+  panel.id = 'photo-upload-panel';
+  panel.className = 'card';
+  panel.style.marginTop = '16px';
+  panel.innerHTML = '<div class="ch"><div class="ct">Upload Student Passport Photos</div><button class="btn bout bsm" onclick="document.getElementById(\'photo-upload-panel\').remove()">Close</button></div>' +
+    '<div class="info-box" style="margin-bottom:14px">Upload a photo for a specific student. The photo will appear on their report card and in the student register. Accepted formats: JPG, PNG. Max size: 2MB.</div>' +
+    '<div class="f2" style="margin-bottom:16px">' +
+    '<div class="fg2"><label>Student Number</label><input id="photo-sid" placeholder="e.g. KTI/2024/001" oninput="previewPhotoStudent(this.value)"/></div>' +
+    '<div class="fg2"><label>Student Name (auto)</label><input id="photo-sname" readonly/></div>' +
+    '</div>' +
+    '<div style="display:flex;gap:20px;align-items:flex-start;margin-bottom:16px">' +
+    '<div style="flex:1;border:2px dashed var(--border);border-radius:8px;padding:20px;text-align:center;background:#f8faf9">' +
+    '<div id="photo-preview" style="margin-bottom:12px"><div style="width:80px;height:80px;border-radius:50%;background:var(--border);margin:0 auto;display:flex;align-items:center;justify-content:center;font-size:32px">&#128100;</div></div>' +
+    '<input type="file" id="photo-file" accept="image/jpeg,image/png" style="display:none" onchange="handlePhotoFile(this)"/>' +
+    '<button class="btn bout" onclick="document.getElementById(\'photo-file\').click()">Choose Photo</button>' +
+    '</div>' +
+    '<div style="flex:1">' +
+    '<div class="info-box">Tips for passport photos:<br>- Clear face, looking straight ahead<br>- Plain background preferred<br>- Good lighting<br>- File under 2MB</div>' +
+    '<button class="btn bg" style="width:100%;margin-top:12px" onclick="savePhoto()">Save Photo</button>' +
+    '</div>' +
+    '</div>' +
+    '<div style="border-top:1px solid var(--border);padding-top:14px"><strong>Bulk Photo Upload</strong><div class="muted txt-sm" style="margin:6px 0 12px">Upload multiple photos at once. Files must be named exactly as the student ID (e.g. KTI-2024-001.jpg)</div>' +
+    '<input type="file" id="bulk-photo-input" accept="image/*" multiple style="display:none" onchange="handleBulkPhotos(this)"/>' +
+    '<button class="btn bout" onclick="document.getElementById(\'bulk-photo-input\').click()">Choose Multiple Photos</button>' +
+    '<div id="bulk-photo-result" style="margin-top:10px"></div>' +
+    '</div>';
+  pg.appendChild(panel);
+}
+
+function previewPhotoStudent(sid) {
+  var s = DB.students.find(function(x){ return x.id.toLowerCase() === sid.toLowerCase(); });
+  var el = document.getElementById('photo-sname');
+  if (el) el.value = s ? s.firstName+' '+s.lastName : '';
+  // Show existing photo if any
+  var prev = document.getElementById('photo-preview');
+  if (prev && s && DB.photos[s.id]) {
+    prev.innerHTML = '<img src="'+DB.photos[s.id]+'" style="width:80px;height:80px;border-radius:50%;object-fit:cover;border:3px solid var(--g);margin:0 auto;display:block"/>';
+  }
+}
+
+var pendingPhotoData = null;
+
+function handlePhotoFile(input) {
+  var file = input.files[0];
+  if (!file) return;
+  if (file.size > 2 * 1024 * 1024) { toast('File too large. Max 2MB.', 'e'); return; }
+  var reader = new FileReader();
+  reader.onload = function(e) {
+    pendingPhotoData = e.target.result;
+    var prev = document.getElementById('photo-preview');
+    if (prev) prev.innerHTML = '<img src="'+pendingPhotoData+'" style="width:80px;height:80px;border-radius:50%;object-fit:cover;border:3px solid var(--g);margin:0 auto;display:block"/>';
+  };
+  reader.readAsDataURL(file);
+}
+
+function savePhoto() {
+  var sidEl = document.getElementById('photo-sid');
+  var sid   = sidEl ? sidEl.value.trim() : '';
+  if (!sid)             { toast('Enter a student number first.', 'e'); return; }
+  if (!pendingPhotoData){ toast('Choose a photo file first.', 'e'); return; }
+  var stu = DB.students.find(function(s){ return s.id.toLowerCase() === sid.toLowerCase(); });
+  if (!stu) { toast('Student not found.', 'e'); return; }
+  DB.photos[stu.id] = pendingPhotoData;
+  pendingPhotoData = null;
+  renderStudentTable();
+  toast('Photo saved for '+stu.firstName+' '+stu.lastName, 's');
+}
+
+function uploadPhotoFor(sid) {
+  showPhotoUpload();
+  setTimeout(function() {
+    var el = document.getElementById('photo-sid');
+    if (el) { el.value = sid; previewPhotoStudent(sid); }
+  }, 100);
+}
+
+function handleBulkPhotos(input) {
+  var files = input.files;
+  if (!files || !files.length) return;
+  var matched = 0, unmatched = [];
+  var total = files.length;
+  var done  = 0;
+  Array.from(files).forEach(function(file) {
+    // Filename: KTI-2024-001.jpg -> KTI/2024/001
+    var base = file.name.replace(/\.(jpg|jpeg|png)$/i,'');
+    var sid  = base.replace(/-/g,'/');
+    var stu  = DB.students.find(function(s){ return s.id.toLowerCase() === sid.toLowerCase(); });
+    var reader = new FileReader();
+    reader.onload = function(e) {
+      if (stu) { DB.photos[stu.id] = e.target.result; matched++; }
+      else { unmatched.push(file.name); }
+      done++;
+      if (done === total) {
+        renderStudentTable();
+        var res = document.getElementById('bulk-photo-result');
+        if (res) res.innerHTML = '<div style="padding:10px;background:#e8f5e9;border-radius:6px;font-size:13px"><strong>'+matched+' photos matched & saved.</strong>'+(unmatched.length?' <span style="color:var(--red)">'+unmatched.length+' not matched: '+unmatched.join(', ')+'</span>':'')+'</div>';
+        toast(matched+' photos saved.', 's');
+      }
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+// ==========================================
+// CO-ADMIN MANAGEMENT
+// ==========================================
+function renderSettings() {
+  var pg = document.getElementById('page-settings');
+  if (!pg) return;
+  var isSuperAdmin = CU && CU.canManageAdmins;
+
+  pg.innerHTML = '<div class="cg">' +
+
+    // School Info
+    '<div class="card"><div class="ct" style="margin-bottom:16px">School Information</div>' +
+    '<div class="fg2" style="margin-bottom:12px"><label>School Name</label><input value="Kokoben Technical Institute"/></div>' +
+    '<div class="fg2" style="margin-bottom:12px"><label>Location</label><input value="Kokoben, Kumasi - Ashanti Region"/></div>' +
+    '<div class="fg2" style="margin-bottom:12px"><label>Phone</label><input value="0322-123456"/></div>' +
+    '<div class="fg2" style="margin-bottom:14px"><label>Email</label><input value="info@kti.edu.gh"/></div>' +
+    '<button class="btn bg" onclick="toast(\'School info saved.\',\'s\')">Save Changes</button></div>' +
+
+    // Assessment Weights
+    '<div class="card"><div class="ct" style="margin-bottom:16px">Assessment Weights</div>' +
+    '<div class="fg2" style="margin-bottom:10px"><label>Class Test (%)</label><input value="10" type="number"/></div>' +
+    '<div class="fg2" style="margin-bottom:10px"><label>Assignment (%)</label><input value="10" type="number"/></div>' +
+    '<div class="fg2" style="margin-bottom:10px"><label>Mid-Semester (%)</label><input value="30" type="number"/></div>' +
+    '<div class="fg2" style="margin-bottom:14px"><label>End of Semester (%)</label><input value="60" type="number"/></div>' +
+    '<button class="btn bg" onclick="toast(\'Weights saved.\',\'s\')">Save Weights</button></div>' +
+
+    '</div>' +
+
+    // Grading scale
+    '<div class="card"><div class="ct" style="margin-bottom:16px">Grading Scale (Certificate II)</div>' +
+    '<table class="dt"><thead><tr><th>Mark Range</th><th>Grade</th><th>Remarks</th></tr></thead><tbody>' +
+    GRADING.map(function(g){ return '<tr><td>'+g[0]+' - '+g[1]+'</td><td><span class="gb '+g[4]+'">'+g[2]+'</span></td><td>'+g[3]+'</td></tr>'; }).join('') +
+    '</tbody></table></div>' +
+
+    // All Admins list
+    '<div class="card"><div class="ch"><div class="ct">Admin Accounts</div>' +
+    (isSuperAdmin ? '<button class="btn bg" onclick="showAddCoAdmin()">+ Add Co-Admin</button>' : '<span class="pill pgold">View Only</span>') +
+    '</div>' +
+    '<table class="dt"><thead><tr><th>Name</th><th>Email</th><th>Admin Role</th><th>Type</th>' +
+    (isSuperAdmin ? '<th>Actions</th>' : '') +
+    '</tr></thead><tbody id="admins-tbody"></tbody></table>' +
+    '</div>' +
+
+    // Add co-admin form (hidden by default)
+    '<div id="add-coadmin-form" style="display:none"><div class="card">' +
+    '<div class="ch"><div class="ct">Add Co-Administrator</div></div>' +
+    '<div class="info-box">Co-admins can log in and manage the system but cannot create or delete other admins.</div>' +
+    '<div class="f2">' +
+    '<div class="fg2"><label>Full Name</label><input id="ca-name" placeholder="e.g. Mrs. Grace Amponsah"/></div>' +
+    '<div class="fg2"><label>Email</label><input id="ca-email" type="email" placeholder="grace@kti.edu.gh"/></div>' +
+    '<div class="fg2"><label>Password</label><input id="ca-pass" type="password" placeholder="Min 6 characters"/></div>' +
+    '<div class="fg2"><label>Confirm Password</label><input id="ca-pass2" type="password" placeholder="Repeat password"/></div>' +
+    '<div class="fg2"><label>Admin Role / Title</label><select id="ca-role">' +
+    '<option>Secretary</option><option>Registrar</option><option>Deputy Principal</option><option>Examination Officer</option><option>HOD</option><option>Other</option>' +
+    '</select></div>' +
+    '<div class="fg2"><label>Department (optional)</label><select id="ca-dept"><option value="">All Departments</option>' +
+    DEPTS.map(function(d){ return '<option>'+d+'</option>'; }).join('') +
+    '</select></div>' +
+    '</div>' +
+    '<div style="margin-top:14px;display:flex;gap:10px">' +
+    '<button class="btn bg" onclick="addCoAdmin()">Create Co-Admin Account</button>' +
+    '<button class="btn bout" onclick="document.getElementById(\'add-coadmin-form\').style.display=\'none\'">Cancel</button>' +
+    '</div></div></div>';
+
+  renderAdminsTable();
+}
+
+function renderAdminsTable() {
+  var tb = document.getElementById('admins-tbody');
+  if (!tb) return;
+  var isSuperAdmin = CU && CU.canManageAdmins;
+  var allAdmins = ADMINS.map(function(a){ return Object.assign({}, a, {type:'Built-in'}); })
+    .concat(CO_ADMINS.map(function(a){ return Object.assign({}, a, {type:'Co-Admin'}); }));
+  tb.innerHTML = allAdmins.map(function(a) {
+    var isCurrent = CU && CU.email === a.email;
+    return '<tr>' +
+      '<td><strong>'+a.name+'</strong>'+(isCurrent?' <span class="pill pg" style="font-size:10px">You</span>':'')+'</td>' +
+      '<td class="muted txt-sm">'+a.email+'</td>' +
+      '<td><span class="pill pgold">'+a.adminRole+'</span></td>' +
+      '<td><span class="pill '+(a.type==='Co-Admin'?'pb2':'pg')+'">'+a.type+'</span></td>' +
+      (isSuperAdmin ? '<td>'+(a.type==='Co-Admin' ? '<button class="btn bout bsm" style="color:var(--red)" onclick="removeCoAdmin(\''+a.email+'\')">Remove</button>' : '<span class="muted txt-sm">Protected</span>')+'</td>' : '') +
+      '</tr>';
+  }).join('');
+}
+
+function showAddCoAdmin() {
+  var f = document.getElementById('add-coadmin-form');
+  if (f) f.style.display = f.style.display === 'none' ? 'block' : 'none';
+}
+
+function addCoAdmin() {
+  var name  = document.getElementById('ca-name')  ? document.getElementById('ca-name').value.trim()  : '';
+  var email = document.getElementById('ca-email') ? document.getElementById('ca-email').value.trim() : '';
+  var pass  = document.getElementById('ca-pass')  ? document.getElementById('ca-pass').value.trim()  : '';
+  var pass2 = document.getElementById('ca-pass2') ? document.getElementById('ca-pass2').value.trim() : '';
+  var arole = document.getElementById('ca-role')  ? document.getElementById('ca-role').value  : 'Secretary';
+  if (!name || !email || !pass) { toast('Please fill all required fields.', 'e'); return; }
+  if (pass !== pass2)           { toast('Passwords do not match.', 'e'); return; }
+  if (pass.length < 6)          { toast('Password must be at least 6 characters.', 'e'); return; }
+  var exists = ADMINS.find(function(a){ return a.email === email; }) ||
+               CO_ADMINS.find(function(a){ return a.email === email; });
+  if (exists) { toast('An account with this email already exists.', 'e'); return; }
+  CO_ADMINS.push({ email:email, pass:pass, name:name, role:'admin', adminRole:arole, canManageAdmins:false });
+  document.getElementById('add-coadmin-form').style.display = 'none';
+  renderAdminsTable();
+  toast('Co-admin account created for '+name+'.', 's');
+}
+
+function removeCoAdmin(email) {
+  if (!confirm('Remove co-admin account for '+email+'?')) return;
+  CO_ADMINS = CO_ADMINS.filter(function(a){ return a.email !== email; });
+  renderAdminsTable();
+  toast('Co-admin removed.', 's');
+}
+
 
 window.onload = function() {
   seed();
